@@ -1,0 +1,80 @@
+import type { TypedDocumentString } from "./graphql";
+
+export interface GraphQLErrorLocation {
+  line: number;
+  column: number;
+}
+
+export interface GraphQLErrorExtensions {
+  code?: string;
+  [key: string]: unknown;
+}
+
+export interface GraphQLError {
+  message: string;
+  locations?: GraphQLErrorLocation[];
+  path?: (string | number)[];
+  extensions?: GraphQLErrorExtensions;
+}
+
+export interface GraphQLResponse<T> {
+  data?: T;
+  errors?: GraphQLError[];
+}
+
+export class GraphQLExecutionError extends Error {
+  public readonly errors: GraphQLError[];
+  public readonly response: Response;
+
+  constructor(errors: GraphQLError[], response: Response) {
+    const message = errors.map((e) => e.message).join(", ");
+    super(`GraphQL errors: ${message}`);
+    this.name = "GraphQLExecutionError";
+    this.errors = errors;
+    this.response = response;
+  }
+}
+
+export interface ExecuteOptions {
+  endpoint?: string;
+  headers?: HeadersInit;
+  signal?: AbortSignal;
+}
+
+const DEFAULT_ENDPOINT = "${DEFAULT_ENDPOINT}";
+
+export async function execute<TResult, TVariables>(
+  query: TypedDocumentString<TResult, TVariables>,
+  variables?: TVariables,
+  options: ExecuteOptions = {},
+): Promise<TResult> {
+  const { endpoint = DEFAULT_ENDPOINT, headers, signal } = options;
+
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      ...headers,
+    },
+    body: JSON.stringify({
+      query: query.toString(),
+      variables,
+    }),
+    signal,
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      `Network response was not ok: ${response.status} ${response.statusText}`,
+    );
+  }
+
+  const result: GraphQLResponse<TResult> = await response.json();
+
+  if (result.errors?.length) {
+    throw new GraphQLExecutionError(result.errors, response);
+  }
+
+  return result.data as TResult;
+}

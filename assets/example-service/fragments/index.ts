@@ -1,0 +1,1 @@
+export { ExampleCoreFragment } from "./example";
